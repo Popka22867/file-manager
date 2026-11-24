@@ -1,24 +1,22 @@
 import json
 import os
-import random
 import time
 import io
 import hashlib
 import base64
-import zipfile
 import re
-import qrcode
-from datetime import datetime, time as dtime
 from threading import Thread
 import requests
+import qrcode
 import telebot
 from telebot.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 from flask import Flask
+from datetime import datetime
 
 # ==========================================
 # ⚙️ ОСНОВНЫЕ НАСТРОЙКИ И ПЕРЕМЕННЫЕ
 # ==========================================
-TOKEN = "8847975926:AAEj_Z2S_apu9ZqixKHu0vOQcqpBvdhLeZc"
+TOKEN = "8847975926:AAFXmNEoz6-h5DrAAmJT8AxLT0_Unoe2vtg"
 ADMIN_ID = 6795794125
 STORAGE_CHANNEL_ID = -1003931200359
 BOT_USERNAME = "goatfiles_bot"
@@ -125,13 +123,12 @@ LANGS = {
         "cmd_del": "Видалити файл за тегом",
         "cmd_links": "Канали підписки",
         "cmd_full": "Вивантажити всі файли",
-        "cmd_export_zip": "Експортувати всі файли в ZIP",
         "cmd_stop": "Зупинити вивантаження",
         "cmd_db": "Завантажити головну базу",
         "cmd_update_db": "Оновити базу описів",
         "cmd_stats_files": "Статистика та оцінки файлів",
         "admin_no_rights": "❌ Недостатньо прав для виконання цієї команди.",
-        "admin_add_prompt": "📤 Надішліть файл, фото або відео з тегом та описом в підписі (або ZIP-архів для масового імпорту):",
+        "admin_add_prompt": "📤 Надішліть файл, фото або відео з тегом та описом в підписі (можна одразу кілька файлів):",
         "admin_edit_usage": "⚠️ Вкажіть тег: `/edit tag`",
         "admin_edit_not_found": "❌ Тег не знайдено в базі.",
         "admin_edit_prompt": "✏️ Надішліть новий файл для тега",
@@ -153,7 +150,7 @@ LANGS = {
         "vt_already": "ℹ️ Файл вже є в базі VirusTotal!\n\n🔗 Звіт:",
         "suggest_prompt": "📤 Надішліть файл, фото або відео з тегом і описом в підписі (наприклад: `my_tag Опис файлу`):",
         "suggest_success": "✅ Файл успішно відправлено адміністратору на розгляд!",
-        "links_header": "🔗 **Каналы обов'язкової підписки:**\n\n",
+        "links_header": "🔗 **Канали обов'язкової підписки:**\n\n",
         "links_usage": "⚠️ Використання:\n`/links add @channel` — додати канал\n`/links del @channel` — видалити канал",
         "links_added": "✅ Успішно додано канал підписки:",
         "links_deleted": "🗑 Успішно видалено канал підписки:",
@@ -200,10 +197,6 @@ LANGS = {
         "vt_send_file_or_link": "⚠️ Надішліть файл або посилання.",
         "arg_tag": "тег",
         "arg_query": "запит",
-        "daily_stats_title": "📊 **Щоденна статистика бота**",
-        "daily_stats_date": "📅 Дата: {date}",
-        "daily_stats_files": "📂 Всього файлів: {count}",
-        "daily_stats_downloads": "📥 Всього завантажень: {count}",
         "btn_files": "📂 Файлы",
         "files_menu_title": "📂 Оберіть розділ:",
         "btn_new": "🆕 Новинки",
@@ -244,13 +237,6 @@ LANGS = {
         "select_title_prompt": "🎖 Оберіть титул із відкритих досягнень (він буде відображатися у /start):",
         "no_titles_unlocked": "🔒 У тебе поки немає відкритих титулів. Качай файли, клич друзів або пропонуй файли!",
         "ref_menu_title": "🏆 <b>Досягнення та Реферали</b>\n\n🔗 Твоє реферальне посилання:\n<code>{ref_link}</code>\n\n👥 Друзів: <b>{ref_count}</b> | 📥 Завантажень: <b>{dl_count}</b>\n⭐ Оцінок: <b>{rate_count}</b> | 📤 Прийнято файлів: <b>{sug_count}</b>\n🎖 Активний титул: <b>{cur_title}</b>\n\n📜 <b>Список титулів:</b>\n{achievements}",
-        "zip_upload_start": "📦 Розпаковую ZIP-архів та масово додаю файли в базу...",
-        "zip_upload_done": "✅ Успішно імпортовано файлів з архіву: {count}",
-        "zip_error": "❌ Помилка обробки ZIP-архіву: {error}",
-        "zip_export_start": "📦 Збираю всі файли в ZIP-архів, зачекайте...",
-        "zip_export_done": "📦 Повний архів усіх файлів з бази даних.",
-        "zip_export_empty": "📭 База даних порожня, нічого експортувати.",
-        "zip_export_error": "❌ Помилка при створенні архіву: {error}",
         "title_dl_1": "Новачок",
         "title_dl_5": "Свій в темі",
         "title_dl_10": "Шукач",
@@ -366,13 +352,12 @@ LANGS = {
         "cmd_del": "Удалить файл по тегу",
         "cmd_links": "Каналы подписки",
         "cmd_full": "Выгрузить все файлы",
-        "cmd_export_zip": "Экспортировать все файлы в ZIP",
         "cmd_stop": "Остановить выгрузку",
         "cmd_db": "Скачать главную базу",
         "cmd_update_db": "Обновить базу описаний",
         "cmd_stats_files": "Статистика и оценки файлов",
         "admin_no_rights": "❌ Недостаточно прав для выполнения этой команды.",
-        "admin_add_prompt": "📤 Отправьте файл, фото или видео с тегом и описанием (либо ZIP-архив для массового импорта):",
+        "admin_add_prompt": "📤 Отправьте файл, фото или видео с тегом и описанием (можно сразу несколько файлов):",
         "admin_edit_usage": "⚠️ Укажите тег: `/edit tag`",
         "admin_edit_not_found": "❌ Тег не найден в базе.",
         "admin_edit_prompt": "✏️ Отправьте новый файл для тега",
@@ -441,10 +426,6 @@ LANGS = {
         "vt_send_file_or_link": "⚠️ Отправьте файл или ссылку.",
         "arg_tag": "тег",
         "arg_query": "запрос",
-        "daily_stats_title": "📊 **Ежедневная статистика бота**",
-        "daily_stats_date": "📅 Дата: {date}",
-        "daily_stats_files": "📂 Всего файлов: {count}",
-        "daily_stats_downloads": "📥 Всего скачиваний: {count}",
         "btn_files": "📂 Файлы",
         "files_menu_title": "📂 Выберите раздел:",
         "btn_new": "🆕 Новинки",
@@ -485,13 +466,6 @@ LANGS = {
         "select_title_prompt": "🎖 Выберите титул из открытых достижений (он будет отображаться в /start):",
         "no_titles_unlocked": "🔒 У тебя пока нет открытых титулов. Качай файлы, зови друзей или предлагай файлы!",
         "ref_menu_title": "🏆 <b>Достижения и Рефералы</b>\n\n🔗 Твоя реферальная ссылка:\n<code>{ref_link}</code>\n\n👥 Друзей: <b>{ref_count}</b> | 📥 Скачиваний: <b>{dl_count}</b>\n⭐ Оценок: <b>{rate_count}</b> | 📤 Принято файлов: <b>{sug_count}</b>\n🎖 Активный титул: <b>{cur_title}</b>\n\n📜 <b>Список титулов:</b>\n{achievements}",
-        "zip_upload_start": "📦 Распаковываю ZIP-архив и массово добавляю файлы в базу...",
-        "zip_upload_done": "✅ Успешно импортировано файлов из архива: {count}",
-        "zip_error": "❌ Ошибка обработки ZIP-архива: {error}",
-        "zip_export_start": "📦 Собираю все файлы в ZIP-архив, подождите...",
-        "zip_export_done": "📦 Полный архив всех файлов из базы данных.",
-        "zip_export_empty": "📭 База данных пуста, нечего экспортировать.",
-        "zip_export_error": "❌ Ошибка при создании архива: {error}",
         "title_dl_1": "Новичок",
         "title_dl_5": "Свой в теме",
         "title_dl_10": "Искатель",
@@ -507,8 +481,8 @@ LANGS = {
         "title_dl_1488": "Абсолютный Батя",
         "title_ref_1": "Проводник",
         "title_ref_5": "Душа компании",
-        "title_ref_10": "Лидер сквада",
-        "title_ref_20": "Амбассадор",
+        "title_ref_10": "Лидер скваду",
+        "title_ref_20": "Амбасадор",
         "title_ref_50": "Инфлюенсер",
         "title_ref_67": "Six Seven Squad",
         "title_ref_100": "Магнат комьюнити",
@@ -518,7 +492,7 @@ LANGS = {
         "title_sug_1": "Помощник",
         "title_sug_5": "Поставщик годноты",
         "title_sug_15": "Меценат канала",
-        "title_admin_god": "👑 Главный Адмін",
+        "title_admin_god": "👑 Главный Админ",
         "desc_dl_1": "1 скачивание",
         "desc_dl_5": "5 скачиваний",
         "desc_dl_10": "10 скачиваний",
@@ -528,7 +502,7 @@ LANGS = {
         "desc_dl_100": "100 скачиваний",
         "desc_dl_200": "200 скачиваний",
         "desc_dl_228": "228 скачиваний",
-        "desc_dl_500": "1000 скачиваний",
+        "desc_dl_500": "500 скачиваний",
         "desc_dl_1000": "1000 скачиваний",
         "desc_dl_1337": "1337 скачиваний",
         "desc_dl_1488": "1488 скачиваний",
@@ -607,13 +581,12 @@ LANGS = {
         "cmd_del": "Delete file by tag",
         "cmd_links": "Subscription channels",
         "cmd_full": "Export all files",
-        "cmd_export_zip": "Export all files to ZIP",
         "cmd_stop": "Stop export",
         "cmd_db": "Download main database",
         "cmd_update_db": "Update description base",
         "cmd_stats_files": "File stats and ratings",
         "admin_no_rights": "❌ Insufficient rights.",
-        "admin_add_prompt": "📤 Send a file, photo or video with tag and description (or ZIP archive for mass import):",
+        "admin_add_prompt": "📤 Send a file, photo or video with tag and description (you can send multiple files at once):",
         "admin_edit_usage": "⚠️ Specify tag: `/edit tag`",
         "admin_edit_not_found": "❌ Tag not found in database.",
         "admin_edit_prompt": "✏️ Send new file for tag",
@@ -682,10 +655,6 @@ LANGS = {
         "vt_send_file_or_link": "⚠️ Please send a file or link.",
         "arg_tag": "tag",
         "arg_query": "query",
-        "daily_stats_title": "📊 **Daily Bot Statistics**",
-        "daily_stats_date": "📅 Date: {date}",
-        "daily_stats_files": "📂 Total files: {count}",
-        "daily_stats_downloads": "📥 Total downloads: {count}",
         "btn_files": "📂 Files",
         "files_menu_title": "📂 Choose a section:",
         "btn_new": "🆕 New",
@@ -726,13 +695,6 @@ LANGS = {
         "select_title_prompt": "🎖 Choose a title from your unlocked achievements (displayed in /start):",
         "no_titles_unlocked": "🔒 You have no unlocked titles yet. Download files, invite friends, or suggest content!",
         "ref_menu_title": "🏆 <b>Achievements & Referrals</b>\n\n🔗 Your referral link:\n<code>{ref_link}</code>\n\n👥 Friends: <b>{ref_count}</b> | 📥 Downloads: <b>{dl_count}</b>\n⭐ Ratings: <b>{rate_count}</b> | 📤 Approved files: <b>{sug_count}</b>\n🎖 Active Title: <b>{cur_title}</b>\n\n📜 <b>Titles list:</b>\n{achievements}",
-        "zip_upload_start": "📦 Unpacking ZIP archive and importing files...",
-        "zip_upload_done": "✅ Successfully imported files from archive: {count}",
-        "zip_error": "❌ ZIP archive processing error: {error}",
-        "zip_export_start": "📦 Collecting all files into a ZIP archive, please wait...",
-        "zip_export_done": "📦 Complete archive of all files from the database.",
-        "zip_export_empty": "📭 The database is empty, nothing to export.",
-        "zip_export_error": "❌ Error creating archive: {error}",
         "title_dl_1": "Newbie",
         "title_dl_5": "In The Loop",
         "title_dl_10": "Seeker",
@@ -769,7 +731,7 @@ LANGS = {
         "desc_dl_100": "100 downloads",
         "desc_dl_200": "200 downloads",
         "desc_dl_228": "228 downloads",
-        "desc_dl_500": "1000 downloads",
+        "desc_dl_500": "500 downloads",
         "desc_dl_1000": "1000 downloads",
         "desc_dl_1337": "1337 downloads",
         "desc_dl_1488": "1488 downloads",
@@ -848,7 +810,6 @@ LANGS = {
         "cmd_del": "削除",
         "cmd_links": "チャンネル",
         "cmd_full": "エクスポート",
-        "cmd_export_zip": "全ファイルをZIPでエクスポート",
         "cmd_stop": "停止",
         "cmd_db": "DB取得",
         "cmd_update_db": "更新",
@@ -923,10 +884,6 @@ LANGS = {
         "vt_send_file_or_link": "⚠️ ファイルまたはリンクを送信してください。",
         "arg_tag": "タグ",
         "arg_query": "検索語",
-        "daily_stats_title": "📊 **ボットの毎日の統計**",
-        "daily_stats_date": "📅 日付: {date}",
-        "daily_stats_files": "📂 ファイル総数: {count}",
-        "daily_stats_downloads": "📥 ダウンロード総数: {count}",
         "btn_files": "📂 ファイル",
         "files_menu_title": "📂 セクションを選んでください:",
         "btn_new": "🆕 新着",
@@ -967,13 +924,6 @@ LANGS = {
         "select_title_prompt": "🎖 解除済みの実績から称号を選択してください（/start で表示されます）:",
         "no_titles_unlocked": "🔒 まだ解除された称号がありません。ファイルをダウンロードしたり、友達を招待したりしよう！",
         "ref_menu_title": "🏆 <b>実績と紹介</b>\n\n🔗 あなたの紹介リンク:\n<code>{ref_link}</code>\n\n👥 友達: <b>{ref_count}</b> | 📥 DL数: <b>{dl_count}</b>\n⭐ 評価数: <b>{rate_count}</b> | 📤 承認ファイル: <b>{sug_count}</b>\n🎖 現在の称号: <b>{cur_title}</b>\n\n📜 <b>称号リスト:</b>\n{achievements}",
-        "zip_upload_start": "📦 ZIPアーカイブを解凍してデータベースに一括インポートしています...",
-        "zip_upload_done": "✅ アーカイブから正常にインポートされたファイル数: {count}",
-        "zip_error": "❌ ZIPアーカイブ処理エラー: {error}",
-        "zip_export_start": "📦 すべてのファイルをZIPアーカイブにまとめています。お待ちください...",
-        "zip_export_done": "📦 データベース内の全ファイルの完全なアーカイブ。",
-        "zip_export_empty": "📭 データベースが空のため、エクスポートするものがありません。",
-        "zip_export_error": "❌ アーカイブの作成中にエラーが発生しました: {error}",
         "title_dl_1": "初心者",
         "title_dl_5": "通なユーザー",
         "title_dl_10": "シーカー",
@@ -999,7 +949,7 @@ LANGS = {
         "title_rate_25": "主任査察官",
         "title_sug_1": "ヘルパー",
         "title_sug_5": "神ファイル提供者",
-        "title_sug_15": "チャンネルのパطロン",
+        "title_sug_15": "チャンネルのパトロン",
         "title_admin_god": "👑 ヘッドアドミン",
         "desc_dl_1": "1 DL",
         "desc_dl_5": "5 DL",
@@ -1010,7 +960,7 @@ LANGS = {
         "desc_dl_100": "100 DL",
         "desc_dl_200": "200 DL",
         "desc_dl_228": "228 DL",
-        "desc_dl_500": "1000 DL",
+        "desc_dl_500": "500 DL",
         "desc_dl_1000": "1000 DL",
         "desc_dl_1337": "1337 DL",
         "desc_dl_1488": "1488 DL",
@@ -1027,14 +977,13 @@ LANGS = {
         "desc_sug_1": "承認1件",
         "desc_sug_5": "承認5件",
         "desc_sug_15": "承認15件",
-        "desc_admin_god": "特別管理者ステータс"
+        "desc_admin_god": "特別管理者ステータス"
     }
 }
 
 def clean_description(text):
     if not text:
         return ""
-    # Удаляем любые http/https ссылки и t.me ссылки из текста описания
     clean_text = re.sub(r'https?://\S+|t\.me/\S+', '', text)
     lines = [line.strip() for line in clean_text.split('\n') if line.strip()]
     return "\n".join(lines)
@@ -1192,7 +1141,6 @@ def set_user_commands(user_id, is_admin, mapping):
                 BotCommand("broadcast", get_text(user_id, "cmd_broadcast", mapping)),
                 BotCommand("links", get_text(user_id, "cmd_links", mapping)),
                 BotCommand("full", get_text(user_id, "cmd_full", mapping)),
-                BotCommand("export_zip", get_text(user_id, "cmd_export_zip", mapping)),
                 BotCommand("stop", get_text(user_id, "cmd_stop", mapping)),
                 BotCommand("db", get_text(user_id, "cmd_db", mapping)),
                 BotCommand("update_db", get_text(user_id, "cmd_update_db", mapping)),
@@ -1454,7 +1402,6 @@ def help_cmd(message):
             f"/files — {get_text(user_id, 'cmd_files', mapping)}\n"
             f"/search [{get_text(user_id, 'arg_query', mapping)}] — {get_text(user_id, 'cmd_search', mapping)}\n"
             f"/full — {get_text(user_id, 'cmd_full', mapping)}\n"
-            f"/export_zip — {get_text(user_id, 'cmd_export_zip', mapping)}\n"
             f"/stop — {get_text(user_id, 'cmd_stop', mapping)}\n"
             f"/db — {get_text(user_id, 'cmd_db', mapping)}\n"
             f"/update_db — {get_text(user_id, 'cmd_update_db', mapping)}\n"
@@ -1663,64 +1610,6 @@ def full_backup_cmd(message):
             
     if active_processes.get(ADMIN_ID, True):
         bot.send_message(message.chat.id, get_text(user_id, "admin_full_done", mapping))
-
-@bot.message_handler(commands=["export_zip"])
-def export_all_files_zip(message):
-    user_id = message.from_user.id
-    mapping = load_mapping()
-    if user_id != ADMIN_ID:
-        bot.send_message(message.chat.id, get_text(user_id, "admin_no_rights", mapping))
-        return
-
-    files_only = {k: v for k, v in mapping.items() if not k.startswith("_")}
-    if not files_only:
-        bot.send_message(message.chat.id, get_text(user_id, "zip_export_empty", mapping))
-        return
-
-    status_msg = bot.send_message(message.chat.id, get_text(user_id, "zip_export_start", mapping))
-    
-    zip_filename = "all_files.zip"
-    try:
-        with zipfile.ZipFile(zip_filename, 'w', zipfile.ZIP_DEFLATED) as zf:
-            for tag, data in files_only.items():
-                msg_id = data.get("msg_id")
-                if not msg_id:
-                    continue
-                try:
-                    f_msg = bot.forward_message(ADMIN_ID, STORAGE_CHANNEL_ID, msg_id)
-                    file_info = None
-                    file_name = f"{tag}"
-
-                    if f_msg.document:
-                        file_info = bot.get_file(f_msg.document.file_id)
-                        file_name = f_msg.document.file_name or f"{tag}.bin"
-                    elif f_msg.photo:
-                        file_info = bot.get_file(f_msg.photo[-1].file_id)
-                        file_name = f"{tag}.jpg"
-                    elif f_msg.video:
-                        file_info = bot.get_file(f_msg.video.file_id)
-                        file_name = f"{tag}.mp4"
-
-                    if file_info:
-                        downloaded = bot.download_file(file_info.file_path)
-                        zf.writestr(file_name, downloaded)
-
-                    bot.delete_message(ADMIN_ID, f_msg.message_id)
-                except Exception as e:
-                    print(f"Не удалось добавить файл {tag} в ZIP: {e}")
-
-        with open(zip_filename, "rb") as archive:
-            bot.send_document(
-                message.chat.id,
-                archive,
-                caption=get_text(user_id, "zip_export_done", mapping)
-            )
-        bot.delete_message(message.chat.id, status_msg.message_id)
-    except Exception as e:
-        bot.send_message(message.chat.id, get_text(user_id, "zip_export_error", mapping).format(error=e))
-    finally:
-        if os.path.exists(zip_filename):
-            os.remove(zip_filename)
 
 @bot.callback_query_handler(func=lambda call: True)
 def handle_callback_query(call):
@@ -1997,7 +1886,6 @@ def handle_callback_query(call):
                 f"/files — {get_text(user.id, 'cmd_files', mapping)}\n"
                 f"/search [{get_text(user.id, 'arg_query', mapping)}] — {get_text(user.id, 'cmd_search', mapping)}\n"
                 f"/full — {get_text(user.id, 'cmd_full', mapping)}\n"
-                f"/export_zip — {get_text(user.id, 'cmd_export_zip', mapping)}\n"
                 f"/stop — {get_text(user.id, 'cmd_stop', mapping)}\n"
                 f"/db — {get_text(user.id, 'cmd_db', mapping)}\n"
                 f"/update_db — {get_text(user.id, 'cmd_update_db', mapping)}\n"
@@ -2200,8 +2088,7 @@ def handle_callback_query(call):
         tag = lines[0].replace("#", "").strip() if lines else "file"
         user_description = clean_description("\n".join(lines[1:-2])) if len(lines) > 3 else ""
 
-        deep_link = f"https://t.me/{BOT_USERNAME}?start={tag}"
-        channel_caption = f"#{tag}\n\n{user_description}"
+        channel_caption = f"#{tag}\n\n{user_description}" if user_description else f"#{tag}"
 
         try:
             if call.message.photo:
@@ -2309,9 +2196,17 @@ def handle_callback_query(call):
 
     elif call.data.startswith("notify_choice_"):
         parts = call.data.split("_", 3)
-        choice = parts[2] # yes / no
-        action_type = parts[3].split("_")[0] # new / edit
-        tag = parts[3].split("_", 1)[1] if "_" in parts[3] else ""
+        choice = parts[2]
+        rest = parts[3] if len(parts) > 3 else ""
+        if rest.startswith("new_"):
+            action_type = "new"
+            tag = rest[4:]
+        elif rest.startswith("edit_"):
+            action_type = "edit"
+            tag = rest[5:]
+        else:
+            action_type = "new"
+            tag = rest
 
         bot.answer_callback_query(call.id, "Готово!")
         try:
@@ -2327,10 +2222,10 @@ def handle_callback_query(call):
 
             if action_type == "new":
                 notify_users("notify_new_added", mapping, link=deep_link, desc=desc)
-                bot.send_message(chat_id, f"✅ Рассылка о новом файле `#{tag}` отправлена пользователям!", parse_mode="Markdown")
+                bot.send_message(chat_id, f"✅ Рассылка о новом файле `{tag}` отправлена пользователям!", parse_mode="Markdown")
             elif action_type == "edit":
                 notify_users("notify_updated", mapping, link=deep_link, desc=desc)
-                bot.send_message(chat_id, f"✅ Рассылка об обновлении файла `#{tag}` отправлена пользователям!", parse_mode="Markdown")
+                bot.send_message(chat_id, f"✅ Рассылка об обновлении файла `{tag}` отправлена пользователям!", parse_mode="Markdown")
         else:
             bot.send_message(chat_id, "ℹ️ Рассылка пропущена.")
         return
@@ -2659,43 +2554,6 @@ def manage_links(message):
 def handle_incoming_file(message):
     user_id = message.from_user.id
     mapping = load_mapping()
-    
-    if message.document and message.document.file_name and message.document.file_name.endswith(".zip") and user_id == ADMIN_ID:
-        bot.send_message(message.chat.id, get_text(user_id, "zip_upload_start", mapping))
-        try:
-            file_info = bot.get_file(message.document.file_id)
-            downloaded_file = bot.download_file(file_info.file_path)
-            
-            zip_bio = io.BytesIO(downloaded_file)
-            imported_count = 0
-            
-            with zipfile.ZipFile(zip_bio, 'r') as zf:
-                for filename in zf.namelist():
-                    if filename.endswith('/') or filename.startswith('__MACOSX'):
-                        continue
-                    file_data = zf.read(filename)
-                    tag = os.path.splitext(os.path.basename(filename))[0]
-                    
-                    sent_msg = bot.send_document(
-                        STORAGE_CHANNEL_ID, 
-                        io.BytesIO(file_data), 
-                        visible_file_name=filename, 
-                        caption=f"#{tag}\n\nІмпортовано з ZIP-архіву"
-                    )
-                    
-                    mapping[tag] = {
-                        "msg_id": sent_msg.message_id,
-                        "downloads": 0,
-                        "desc": f"Архівний файл: {filename}",
-                        "category": "Archive"
-                    }
-                    imported_count += 1
-                    
-            save_mapping_data(mapping)
-            bot.send_message(message.chat.id, get_text(user_id, "zip_upload_done", mapping).format(count=imported_count))
-        except Exception as e:
-            bot.send_message(message.chat.id, get_text(user_id, "zip_error", mapping).format(error=e))
-        return
 
     state = admin_states.get(user_id, {})
     action = state.get("action")
@@ -2875,8 +2733,7 @@ def handle_incoming_file(message):
     parts = text.split(maxsplit=1)
 
     if action == "add":
-        if not parts:
-            admin_states.pop(ADMIN_ID, None)
+        if not parts or not parts[0].strip():
             return
         tag = parts[0].strip()
         user_description = clean_description(parts[1] if len(parts) > 1 else "")
@@ -2942,42 +2799,7 @@ def handle_incoming_file(message):
                 bot.send_message(message.chat.id, "🔄 Отправить ли пользователям уведомление об обновлении файла в бота?", reply_markup=markup_ask)
             except Exception as e:
                 bot.send_message(message.chat.id, get_text(user_id, "error_generic", mapping).format(error=e))
-
-    admin_states.pop(user_id, None)
-
-def daily_stats_scheduler():
-    while True:
-        now = datetime.now()
-        target_time = dtime(21, 0)
-        current_time = now.time()
-        
-        target_seconds = target_time.hour * 3600 + target_time.minute * 60
-        current_seconds = current_time.hour * 3600 + current_time.minute * 60 + current_time.second
-        
-        sleep_seconds = target_seconds - current_seconds
-        if sleep_seconds < 0:
-            sleep_seconds += 86400
-            
-        time.sleep(sleep_seconds)
-        
-        try:
-            mapping = load_mapping()
-            total_downloads = sum(item.get("downloads", 0) for key, item in mapping.items() if not key.startswith("_") and isinstance(item, dict))
-            files_count = len([k for k in mapping.keys() if not k.startswith("_")])
-            
-            trend_bar = "📈 Тренд активності: █ ▇ ▆ ▄ ▂ (Стабільно високий)"
-            stats_text = (
-                f"{get_text(ADMIN_ID, 'daily_stats_title', mapping)}\n"
-                f"{get_text(ADMIN_ID, 'daily_stats_date', mapping).format(date=datetime.now().strftime('%Y-%m-%d'))}\n\n"
-                f"{get_text(ADMIN_ID, 'daily_stats_files', mapping).format(count=files_count)}\n"
-                f"{get_text(ADMIN_ID, 'daily_stats_downloads', mapping).format(count=total_downloads)}\n\n"
-                f"{trend_bar}"
-            )
-            bot.send_message(ADMIN_ID, stats_text, parse_mode="Markdown")
-        except Exception as e:
-            print(f"Stats error: {e}")
-        
-        time.sleep(60)
+        admin_states.pop(user_id, None)
 
 app = Flask('')
 
@@ -2992,8 +2814,5 @@ def run_web():
 if __name__ == "__main__":
     t = Thread(target=run_web)
     t.start()
-    
-    stats_thread = Thread(target=daily_stats_scheduler, daemon=True)
-    stats_thread.start()
     
     bot.infinity_polling()
