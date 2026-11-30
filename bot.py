@@ -16,7 +16,7 @@ from datetime import datetime
 # ==========================================
 # ⚙️ ОСНОВНЫЕ НАСТРОЙКИ И ПЕРЕМЕННЫЕ
 # ==========================================
-TOKEN = "8847975926:AAFXmNEoz6-h5DrAAmJT8AxLT0_Unoe2vtg"
+TOKEN = "8847975926:AAGsNz7F3uj1lmgg0zlE0mRjvwQZEXSNdys"
 ADMIN_ID = 6795794125
 STORAGE_CHANNEL_ID = -1003931200359
 BOT_USERNAME = "goatfiles_bot"
@@ -197,7 +197,7 @@ LANGS = {
         "vt_send_file_or_link": "⚠️ Надішліть файл або посилання.",
         "arg_tag": "тег",
         "arg_query": "запит",
-        "btn_files": "📂 Файлы",
+        "btn_files": "📂 Файли",
         "files_menu_title": "📂 Оберіть розділ:",
         "btn_new": "🆕 Новинки",
         "btn_top": "🔥 Популярні",
@@ -228,7 +228,7 @@ LANGS = {
         "broadcast_done": "📣 Розсилку завершено. Надіслано: {ok}, помилок: {fail}",
         "stats_overview": "📊 Статистика бота\n\n👥 Користувачів: {users}\n🚫 Заблоковано: {banned}\n📂 Файлів: {files}\n📥 Завантажень: {downloads}\n\n🔥 Топ-5:\n{top}",
         "btn_qr_code": "📷 QR-код",
-        "qr_code_caption": "📷 QR-код для файлу `{tag}`:\n🔗 Посилання: {link}",
+        "qr_code_caption": "📷 QR-код для файлу {tag}:\n🔗 Посилання: {link}",
         "btn_achievements": "🏆 Досягнення та Титули",
         "btn_select_title": "🎖 Обрати титул",
         "btn_clear_title": "❌ Зняти титул",
@@ -457,7 +457,7 @@ LANGS = {
         "broadcast_done": "📣 Рассылка завершена. Отправлено: {ok}, ошибок: {fail}",
         "stats_overview": "📊 Статистика бота\n\n👥 Пользователей: {users}\n🚫 Заблокировано: {banned}\n📂 Файлов: {files}\n📥 Скачиваний: {downloads}\n\n🔥 Топ-5:\n{top}",
         "btn_qr_code": "📷 QR-код",
-        "qr_code_caption": "📷 QR-код для файла `{tag}`:\n🔗 Ссылка: {link}",
+        "qr_code_caption": "📷 QR-код для файла {tag}:\n🔗 Ссылка: {link}",
         "btn_achievements": "🏆 Достижения и Титулы",
         "btn_select_title": "🎖 Выбрать титул",
         "btn_clear_title": "❌ Снять титул",
@@ -686,7 +686,7 @@ LANGS = {
         "broadcast_done": "📣 Broadcast finished. Sent: {ok}, failed: {fail}",
         "stats_overview": "📊 Bot statistics\n\n👥 Users: {users}\n🚫 Banned: {banned}\n📂 Files: {files}\n📥 Downloads: {downloads}\n\n🔥 Top 5:\n{top}",
         "btn_qr_code": "📷 QR Code",
-        "qr_code_caption": "📷 QR Code for file `{tag}`:\n🔗 Link: {link}",
+        "qr_code_caption": "📷 QR Code for file {tag}:\n🔗 Link: {link}",
         "btn_achievements": "🏆 Achievements & Titles",
         "btn_select_title": "🎖 Select Title",
         "btn_clear_title": "❌ Remove Title",
@@ -915,7 +915,7 @@ LANGS = {
         "broadcast_done": "📣 配信が完了しました。送信: {ok}、失敗: {fail}",
         "stats_overview": "📊 ボット統計\n\n👥 ユーザー数: {users}\n🚫 ブロック中: {banned}\n📂 ファイル数: {files}\n📥 ダウンロード数: {downloads}\n\n🔥 トップ5:\n{top}",
         "btn_qr_code": "📷 QRコード",
-        "qr_code_caption": "📷 ファイル `{tag}` のQRコード:\n🔗 リンク: {link}",
+        "qr_code_caption": "📷 ファイル {tag} のQRコード:\n🔗 リンク: {link}",
         "btn_achievements": "🏆 実績と称号",
         "btn_select_title": "🎖 称号を選択",
         "btn_clear_title": "❌ 称号を外す",
@@ -980,6 +980,30 @@ LANGS = {
         "desc_admin_god": "特別管理者ステータス"
     }
 }
+
+def escape_md(text):
+    if not text:
+        return ""
+    for ch in ("_", "*", "`", "["):
+        text = text.replace(ch, "\\" + ch)
+    return text
+
+def build_file_link(tag):
+    clean_tag = str(tag).strip().lstrip("#")
+    return f"https://t.me/{BOT_USERNAME}?start={clean_tag}"
+
+def notify_admin_saved(tag, desc="", mode="added"):
+    link = build_file_link(tag)
+    safe_tag = escape_md(tag)
+    safe_desc = escape_md(desc)
+    status_label = "сохранён" if mode == "added" else "изменён"
+    msg = f"✅ Файл *{safe_tag}* {status_label} в базе!\n🔗 Ссылка: {link}"
+    if safe_desc:
+        msg += f"\n📝 Описание: {safe_desc}"
+    try:
+        bot.send_message(ADMIN_ID, msg, parse_mode="Markdown", disable_web_page_preview=True)
+    except Exception as e:
+        print(f"Ошибка отправки уведомления админу: {e}")
 
 def clean_description(text):
     if not text:
@@ -1052,7 +1076,7 @@ def file_button(tag, data, user_id, mapping, suffix=""):
     cb = f"getfile_{tag}"
     if len(cb.encode("utf-8")) <= 64:
         return InlineKeyboardButton(label, callback_data=cb)
-    return InlineKeyboardButton(label, url=f"https://t.me/{BOT_USERNAME}?start={tag}")
+    return InlineKeyboardButton(label, url=build_file_link(tag))
 
 def get_avg_rating(data):
     r = data.get("ratings") or []
@@ -1291,6 +1315,7 @@ def format_welcome_text(user, mapping):
 
 @bot.message_handler(commands=["start"])
 def send_welcome(message):
+    admin_states.pop(message.from_user.id, None)
     user = message.from_user
     is_admin = (user.id == ADMIN_ID)
     mapping = load_mapping()
@@ -1378,12 +1403,13 @@ def stats_files_cmd(message):
         ratings = data.get("ratings", [])
         avg_rating = sum(r["stars"] for r in ratings) / len(ratings) if ratings else 0.0
         downloads = data.get("downloads", 0)
-        text += get_text(message.from_user.id, "stats_row", mapping).format(tag=tag, downloads=downloads, ratings=len(ratings), avg=f"{avg_rating:.1f}") + "\n"
+        text += get_text(message.from_user.id, "stats_row", mapping).format(tag=escape_md(tag), downloads=downloads, ratings=len(ratings), avg=f"{avg_rating:.1f}") + "\n"
 
     bot.send_message(message.chat.id, text, parse_mode="Markdown")
 
 @bot.message_handler(commands=["help"])
 def help_cmd(message):
+    admin_states.pop(message.from_user.id, None)
     user_id = message.from_user.id
     is_admin = (user_id == ADMIN_ID)
     mapping = load_mapping()
@@ -1536,7 +1562,7 @@ def show_files_page(chat_id, message_id, page=1, search_query="", user_id=ADMIN_
     
     for tag in current_keys:
         data = files_only[tag]
-        link = f"https://t.me/{BOT_USERNAME}?start={tag}"
+        link = build_file_link(tag)
         desc = data.get("desc", "")
         downloads = data.get("downloads", 0)
         text += f"🔗 {link}\n"
@@ -1751,21 +1777,32 @@ def handle_callback_query(call):
         return
 
     elif call.data.startswith("qrcode_"):
-        file_key = call.data.replace("qrcode_", "")
-        deep_link = f"https://t.me/{BOT_USERNAME}?start={file_key}"
-        
-        qr = qrcode.QRCode(version=1, box_size=10, border=2)
-        qr.add_data(deep_link)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white")
-        
-        bio = io.BytesIO()
-        bio.name = "qrcode.png"
-        img.save(bio, "PNG")
-        bio.seek(0)
-        
-        text = get_text(user.id, "qr_code_caption", mapping).format(tag=file_key, link=deep_link)
-        bot.send_photo(chat_id, bio, caption=text, parse_mode="Markdown")
+        file_key = call.data[len("qrcode_"):].strip()
+        deep_link = build_file_link(file_key)
+        caption = (
+            get_text(user.id, "qr_code_caption", mapping)
+            .format(tag=escape_md(file_key), link=escape_md(deep_link))
+        )
+        try:
+            qr = qrcode.QRCode(
+                version=None,
+                error_correction=qrcode.constants.ERROR_CORRECT_M,
+                box_size=10,
+                border=3,
+            )
+            qr.add_data(deep_link)
+            qr.make(fit=True)
+            img = qr.make_image(fill_color="black", back_color="white")
+
+            bio = io.BytesIO()
+            bio.name = "qrcode.png"
+            img.save(bio, format="PNG")
+            bio.seek(0)
+
+            bot.send_photo(chat_id, bio, caption=caption, parse_mode="Markdown")
+        except Exception as e:
+            print(f"Ошибка генерации QR-кода для {file_key}: {e}")
+            bot.send_message(chat_id, caption, parse_mode="Markdown", disable_web_page_preview=True)
         bot.answer_callback_query(call.id)
         return
 
@@ -1908,7 +1945,7 @@ def handle_callback_query(call):
         bot.answer_callback_query(call.id)
 
     elif call.data.startswith("fav_toggle_"):
-        file_key = call.data.replace("fav_toggle_", "")
+        file_key = call.data[len("fav_toggle_"):]
         if "_favorites" not in mapping:
             mapping["_favorites"] = {}
         user_favs = mapping["_favorites"].get(str(user.id), [])
@@ -1967,12 +2004,16 @@ def handle_callback_query(call):
         start_idx = (page - 1) * items_per_page
         current_keys = user_favs[start_idx:start_idx + items_per_page]
         
-        text = f"{get_text(user.id, 'favorites_title', mapping)} {get_text(user.id, 'page_suffix', mapping).format(page=page, total=total_pages)}\n\n"
+        title_line = escape_md(get_text(user.id, "favorites_title", mapping))
+        page_line = escape_md(get_text(user.id, "page_suffix", mapping).format(page=page, total=total_pages))
+        text = f"{title_line} {page_line}\n\n"
         for tag in current_keys:
             if tag in mapping:
-                link = f"https://t.me/{BOT_USERNAME}?start={tag}"
-                desc = mapping[tag].get("desc", "")
-                text += f"🔗 {link}\n"
+                link = build_file_link(tag)
+                desc = escape_md(mapping[tag].get("desc", ""))
+                safe_tag = escape_md(tag)
+                text += f"🔗 {escape_md(link)}\n"
+                text += f"🏷 `#{safe_tag}`\n"
                 if desc:
                     text += f"📝 {desc}\n"
                 text += "\n"
@@ -1991,9 +2032,9 @@ def handle_callback_query(call):
             bot.edit_message_caption(chat_id=chat_id, message_id=message_id, caption=text, reply_markup=markup, parse_mode="Markdown")
         except Exception:
             try:
-                bot.edit_message_text(text=text, chat_id=chat_id, message_id=message_id, reply_markup=markup, parse_mode="Markdown")
+                bot.edit_message_text(text=text, chat_id=chat_id, message_id=message_id, reply_markup=markup, parse_mode="Markdown", disable_web_page_preview=True)
             except:
-                bot.send_message(chat_id, text, reply_markup=markup, parse_mode="Markdown")
+                bot.send_message(chat_id, text, reply_markup=markup, parse_mode="Markdown", disable_web_page_preview=True)
         bot.answer_callback_query(call.id)
         return
 
@@ -2072,7 +2113,7 @@ def handle_callback_query(call):
         safe_name = (user.first_name or "User").replace("[", "(").replace("]", ")")
         report_text = (
             f"{t_title}\n\n"
-            f"{t_tag}: `{file_key}`\n"
+            f"{t_tag}: `{escape_md(file_key)}`\n"
             f"{t_reason}: {reason_desc}\n"
             f"{t_user}: {safe_name} (ID: `{user.id}`)"
         )
@@ -2110,6 +2151,7 @@ def handle_callback_query(call):
             check_user_achievements(target_user_id, mapping)
             
             save_mapping_data(mapping)
+            notify_admin_saved(tag, user_description, mode="added")
 
             if call.message.caption:
                 bot.edit_message_caption(chat_id=chat_id, message_id=message_id, caption=f"{caption}\n\n{get_text(user.id, 'status_approved', mapping)}", parse_mode="Markdown")
@@ -2216,18 +2258,18 @@ def handle_callback_query(call):
 
         if choice == "yes":
             mapping = load_mapping()
-            deep_link = f"https://t.me/{BOT_USERNAME}?start={tag}"
+            deep_link = build_file_link(tag)
             file_data = mapping.get(tag, {})
             desc = file_data.get("desc", "")
 
             if action_type == "new":
                 notify_users("notify_new_added", mapping, link=deep_link, desc=desc)
-                bot.send_message(chat_id, f"✅ Рассылка о новом файле `{tag}` отправлена пользователям!", parse_mode="Markdown")
+                bot.send_message(chat_id, f"✅ Рассылка о новом файле `{escape_md(tag)}` отправлена пользователям!", parse_mode="Markdown")
             elif action_type == "edit":
                 notify_users("notify_updated", mapping, link=deep_link, desc=desc)
-                bot.send_message(chat_id, f"✅ Рассылка об обновлении файла `{tag}` отправлена пользователям!", parse_mode="Markdown")
+                bot.send_message(chat_id, f"✅ Рассылка об обновлении файла `{escape_md(tag)}` отправлена пользователям!", parse_mode="Markdown")
         else:
-            bot.send_message(chat_id, "ℹ️ Рассылка пропущена.")
+            bot.send_message(chat_id, "ℹ️ Рассылка пользователям пропущена.")
         return
 
     elif call.data == "open_profile":
@@ -2406,7 +2448,7 @@ def edit_file_step1(message):
         bot.send_message(message.chat.id, get_text(user_id, "admin_edit_not_found", mapping))
         return
     admin_states[ADMIN_ID] = {"action": "edit", "tag": tag}
-    bot.send_message(message.chat.id, f"{get_text(user_id, 'admin_edit_prompt', mapping)} `{tag}`:")
+    bot.send_message(message.chat.id, f"{get_text(user_id, 'admin_edit_prompt', mapping)} `{escape_md(tag)}`:")
 
 @bot.message_handler(commands=["del"])
 def delete_file(message):
@@ -2599,12 +2641,13 @@ def handle_incoming_file(message):
             check_user_achievements(target_user_id, mapping)
             
             save_mapping_data(mapping)
+            notify_admin_saved(tag, user_description, mode="added")
 
             if orig_msg.caption:
                 bot.edit_message_caption(chat_id=ADMIN_ID, message_id=msg_id_to_edit, caption=f"{orig_msg.caption}\n\n{get_text(ADMIN_ID, 'status_approved_edited', mapping)}", parse_mode="Markdown")
             else:
                 bot.edit_message_text(chat_id=ADMIN_ID, message_id=msg_id_to_edit, text=get_text(ADMIN_ID, 'status_approved_edited', mapping))
-            deep_link = f"https://t.me/{BOT_USERNAME}?start={tag}"
+            deep_link = build_file_link(tag)
             bot.send_message(target_user_id, get_text(target_user_id, "suggest_approved_link_user", mapping).format(link=deep_link))
             
             notify_users("notify_new_available", mapping, link=deep_link, desc=user_description)
@@ -2752,7 +2795,7 @@ def handle_incoming_file(message):
             mapping = load_mapping()
             mapping[tag] = {"msg_id": sent_msg.message_id, "downloads": 0, "desc": user_description, "category": "General"}
             save_mapping_data(mapping)
-            bot.send_message(message.chat.id, f"{get_text(user_id, 'admin_saved', mapping)} {tag}")
+            notify_admin_saved(tag, user_description, mode="added")
             
             markup_ask = InlineKeyboardMarkup(row_width=2)
             markup_ask.add(
@@ -2789,7 +2832,7 @@ def handle_incoming_file(message):
 
                 mapping[tag] = {"msg_id": sent_msg.message_id, "downloads": downloads_count, "desc": user_description, "category": existing_category}
                 save_mapping_data(mapping)
-                bot.send_message(message.chat.id, get_text(user_id, "admin_updated", mapping))
+                notify_admin_saved(tag, user_description, mode="edited")
                 
                 markup_ask = InlineKeyboardMarkup(row_width=2)
                 markup_ask.add(
