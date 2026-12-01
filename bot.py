@@ -16,7 +16,7 @@ from datetime import datetime
 # ==========================================
 # ⚙️ ОСНОВНЫЕ НАСТРОЙКИ И ПЕРЕМЕННЫЕ
 # ==========================================
-TOKEN = "8847975926:AAGsNz7F3uj1lmgg0zlE0mRjvwQZEXSNdys"
+TOKEN = "8847975926:AAGVWz9cB3wJ3t4VJRtU5Zsmk5kyonVFWvU"
 ADMIN_ID = 6795794125
 STORAGE_CHANNEL_ID = -1003931200359
 BOT_USERNAME = "goatfiles_bot"
