@@ -5,7 +5,7 @@ import io
 import hashlib
 import base64
 import re
-from threading import Thread
+from threading import Thread, Timer
 import requests
 import qrcode
 import telebot
@@ -16,7 +16,7 @@ from datetime import datetime
 # ==========================================
 # ⚙️ ОСНОВНЫЕ НАСТРОЙКИ И ПЕРЕМЕННЫЕ
 # ==========================================
-TOKEN = "8847975926:AAGVWz9cB3wJ3t4VJRtU5Zsmk5kyonVFWvU"
+TOKEN = "8847975926:AAGCjfcQ-kFoV1eEAtV4rLnVkwfdZ3KchyM"
 ADMIN_ID = 6795794125
 STORAGE_CHANNEL_ID = -1003931200359
 BOT_USERNAME = "goatfiles_bot"
@@ -25,12 +25,15 @@ VT_API_KEY = "fa5af0a32f4aa92be1536149bcf01321aaab83104c67ff7e50c37ff5fa64dcc8"
 
 SITE_URL = "https://popka22867.github.io/Adapter/"
 START_TIME = datetime(2026, 10, 25, 16, 33, 52).timestamp()
+MAX_ADD_BATCH = 7
 # ==========================================
 
 bot = telebot.TeleBot(TOKEN)
 
 admin_states = {}
 active_processes = {}
+album_buffers = {}
+album_timers = {}
 
 ACHIEVEMENTS_CONFIG = [
     ("dl_1", "dl", 1),
@@ -128,7 +131,7 @@ LANGS = {
         "cmd_update_db": "Оновити базу описів",
         "cmd_stats_files": "Статистика та оцінки файлів",
         "admin_no_rights": "❌ Недостатньо прав для виконання цієї команди.",
-        "admin_add_prompt": "📤 Надішліть файл, фото або відео з тегом та описом в підписі (можна одразу кілька файлів):",
+        "admin_add_prompt": "📤 Спочатку надішліть від 1 до 7 файлів, фото або відео. Коли закінчите — напишіть `готово`:",
         "admin_edit_usage": "⚠️ Вкажіть тег: `/edit tag`",
         "admin_edit_not_found": "❌ Тег не знайдено в базі.",
         "admin_edit_prompt": "✏️ Надішліть новий файл для тега",
@@ -357,7 +360,7 @@ LANGS = {
         "cmd_update_db": "Обновить базу описаний",
         "cmd_stats_files": "Статистика и оценки файлов",
         "admin_no_rights": "❌ Недостаточно прав для выполнения этой команды.",
-        "admin_add_prompt": "📤 Отправьте файл, фото или видео с тегом и описанием (можно сразу несколько файлов):",
+        "admin_add_prompt": "📤 Сначала отправьте от 1 до 7 файлов, фото или видео (по одному или альбомом). Когда закончите — напишите `готово`:",
         "admin_edit_usage": "⚠️ Укажите тег: `/edit tag`",
         "admin_edit_not_found": "❌ Тег не найден в базе.",
         "admin_edit_prompt": "✏️ Отправьте новый файл для тега",
@@ -464,7 +467,7 @@ LANGS = {
         "title_equipped": "✅ Установлен титул: {title}",
         "title_cleared": "🗑 Титул снят!",
         "select_title_prompt": "🎖 Выберите титул из открытых достижений (он будет отображаться в /start):",
-        "no_titles_unlocked": "🔒 У тебя пока нет открытых титулов. Качай файлы, зови друзей или предлагай файлы!",
+        "no_titles_unlocked": "🔒 У тебя пока нет открытых титулов. Качай файлы, зови друзей или пропонуй файли!",
         "ref_menu_title": "🏆 <b>Достижения и Рефералы</b>\n\n🔗 Твоя реферальная ссылка:\n<code>{ref_link}</code>\n\n👥 Друзей: <b>{ref_count}</b> | 📥 Скачиваний: <b>{dl_count}</b>\n⭐ Оценок: <b>{rate_count}</b> | 📤 Принято файлов: <b>{sug_count}</b>\n🎖 Активный титул: <b>{cur_title}</b>\n\n📜 <b>Список титулов:</b>\n{achievements}",
         "title_dl_1": "Новичок",
         "title_dl_5": "Свой в теме",
@@ -586,7 +589,7 @@ LANGS = {
         "cmd_update_db": "Update description base",
         "cmd_stats_files": "File stats and ratings",
         "admin_no_rights": "❌ Insufficient rights.",
-        "admin_add_prompt": "📤 Send a file, photo or video with tag and description (you can send multiple files at once):",
+        "admin_add_prompt": "📤 Send 1 to 7 files, photos or videos first. When ready, type `done` or `готово`:",
         "admin_edit_usage": "⚠️ Specify tag: `/edit tag`",
         "admin_edit_not_found": "❌ Tag not found in database.",
         "admin_edit_prompt": "✏️ Send new file for tag",
@@ -815,7 +818,7 @@ LANGS = {
         "cmd_update_db": "更新",
         "cmd_stats_files": "統計",
         "admin_no_rights": "❌ 権限がありません。",
-        "admin_add_prompt": "📤 キャプションにタグと説明を入れてファイル、写真、動画を送信してください:",
+        "admin_add_prompt": "📤 まず1〜7個のファイル、写真、動画を送信してください。完了したら `готово` と入力してください:",
         "admin_edit_usage": "⚠️ タグを指定してください: `/edit tag`",
         "admin_edit_not_found": "❌ データベースにタグが見つかりません。",
         "admin_edit_prompt": "✏️ タグ用の新しいファイルを送信してください",
@@ -992,18 +995,58 @@ def build_file_link(tag):
     clean_tag = str(tag).strip().lstrip("#")
     return f"https://t.me/{BOT_USERNAME}?start={clean_tag}"
 
-def notify_admin_saved(tag, desc="", mode="added"):
+def get_item_msg_ids(data):
+    if not isinstance(data, dict):
+        return []
+    mids = data.get("msg_ids")
+    if isinstance(mids, list) and mids:
+        return list(mids)
+    single = data.get("msg_id")
+    return [single] if single is not None else []
+
+def send_storage_item(msg, channel_caption):
+    if msg.content_type == "photo":
+        return bot.send_photo(STORAGE_CHANNEL_ID, msg.photo[-1].file_id, caption=channel_caption)
+    if msg.content_type == "document":
+        return bot.send_document(STORAGE_CHANNEL_ID, msg.document.file_id, caption=channel_caption)
+    if msg.content_type == "video":
+        return bot.send_video(STORAGE_CHANNEL_ID, msg.video.file_id, caption=channel_caption)
+    return bot.copy_message(STORAGE_CHANNEL_ID, msg.chat.id, msg.message_id, caption=channel_caption)
+
+def notify_admin_saved(tag, desc="", mode="added", files_count=1):
     link = build_file_link(tag)
     safe_tag = escape_md(tag)
     safe_desc = escape_md(desc)
     status_label = "сохранён" if mode == "added" else "изменён"
-    msg = f"✅ Файл *{safe_tag}* {status_label} в базе!\n🔗 Ссылка: {link}"
+    count_part = f" (файлов: {files_count})" if files_count > 1 else ""
+    msg = f"✅ Тег *{safe_tag}*{count_part} {status_label} в базе!\n🔗 Ссылка: {link}"
     if safe_desc:
         msg += f"\n📝 Описание: {safe_desc}"
     try:
         bot.send_message(ADMIN_ID, msg, parse_mode="Markdown", disable_web_page_preview=True)
     except Exception as e:
         print(f"Ошибка отправки уведомления админу: {e}")
+
+def notify_admin_batch_saved(saved_items, mode="added"):
+    if not saved_items:
+        return
+    status_label = "сохранены" if mode == "added" else "изменены"
+    lines = [f"✅ Позиции ({len(saved_items)}) {status_label} в базе — ссылки для проверки:"]
+    for item in saved_items:
+        tag = item["tag"]
+        desc = item.get("desc", "")
+        cnt = item.get("count", 1)
+        link = build_file_link(tag)
+        cnt_txt = f" [{cnt} файлов]" if cnt > 1 else ""
+        row = f"• *{escape_md(tag)}*{cnt_txt}: {link}"
+        if desc:
+            row += f"\n  📝 {escape_md(desc)}"
+        lines.append(row)
+    msg = "\n\n".join(lines)
+    try:
+        bot.send_message(ADMIN_ID, msg, parse_mode="Markdown", disable_web_page_preview=True)
+    except Exception as e:
+        print(f"Ошибка отправки батч-уведомления админу: {e}")
 
 def clean_description(text):
     if not text:
@@ -1067,7 +1110,7 @@ def get_active_title_str(user_id, mapping):
     return get_text(user_id, f"title_{ach_id}", mapping)
 
 def file_button(tag, data, user_id, mapping, suffix=""):
-    icon = "📄"
+    icon = "📦" if len(get_item_msg_ids(data)) > 1 else "📄"
     desc = (data.get("desc") or "").strip().split("\n")[0]
     title = f"{tag} — {desc}" if desc else tag
     if len(title) > 34:
@@ -1092,7 +1135,7 @@ def get_sorted_files(mapping, mode):
         files = [f for f in files if f[1].get("ratings")]
         files.sort(key=lambda x: get_avg_rating(x[1]), reverse=True)
     else:
-        files.sort(key=lambda x: x[1].get("msg_id", 0), reverse=True)
+        files.sort(key=lambda x: (get_item_msg_ids(x[1])[-1] if get_item_msg_ids(x[1]) else 0), reverse=True)
     return files
 
 def list_suffix(mode, data):
@@ -1313,6 +1356,136 @@ def format_welcome_text(user, mapping):
     first_name = user.first_name or "User"
     return get_text(user.id, "welcome", mapping).format(name=first_name, title_part=title_part)
 
+def send_add_mode_menu(chat_id, count):
+    qty = min(count, MAX_ADD_BATCH)
+    markup = InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        InlineKeyboardButton("🏷 Общий тег на все", callback_data="addmode_shared"),
+        InlineKeyboardButton("1️⃣ Свой тег каждому", callback_data="addmode_one")
+    )
+    count_btns = [
+        InlineKeyboardButton(f"{n} шт.", callback_data=f"addmode_qty_{n}")
+        for n in range(1, qty + 1)
+    ]
+    if count_btns:
+        markup.row(*count_btns)
+    bot.send_message(
+        chat_id,
+        f"📥 Выбрано файлов: {qty} из {count} (макс. {MAX_ADD_BATCH}).\n"
+        f"• *Общий тег на все* — все выбранные файлы пойдут по отдельности под один тег (по ссылке придут сразу все).\n"
+        f"• *Свой тег каждому* — свой тег и описание для каждого файла.\n"
+        f"• Либо нажмите *1 шт. … {qty} шт.*, чтобы взять нужное количество файлов под общий тег:",
+        parse_mode="Markdown",
+        reply_markup=markup
+    )
+
+def prompt_next_add_desc(chat_id, state):
+    selected = state.get("selected", [])
+    idx = state.get("desc_index", 0)
+    if idx >= len(selected):
+        finish_add_selection(chat_id, state)
+        return
+    state["action"] = "add_wait_desc"
+    bot.send_message(
+        chat_id,
+        f"✏️ Файл {idx + 1} из {len(selected)}: введите тег и описание через пробел (например: `my_tag Описание`):"
+    )
+
+def finish_add_selection(chat_id, state):
+    entries = state.get("entries", [])
+    if not entries:
+        admin_states.pop(ADMIN_ID, None)
+        bot.send_message(chat_id, "⚠️ Нет файлов для сохранения.")
+        return
+
+    mapping = load_mapping()
+    grouped = {}
+    order_tags = []
+    for entry in entries:
+        tag = entry["tag"]
+        desc = entry["desc"]
+        msg = entry["msg"]
+        channel_caption = f"#{tag}\n\n{desc}" if desc else f"#{tag}"
+        try:
+            sent_msg = send_storage_item(msg, channel_caption)
+            if tag not in grouped:
+                grouped[tag] = {"msg_ids": [], "desc": desc}
+                order_tags.append(tag)
+            grouped[tag]["msg_ids"].append(sent_msg.message_id)
+            if desc and not grouped[tag]["desc"]:
+                grouped[tag]["desc"] = desc
+        except Exception as e:
+            bot.send_message(chat_id, get_text(ADMIN_ID, "error_generic", mapping).format(error=e))
+
+    saved_items = []
+    for tag in order_tags:
+        g = grouped[tag]
+        if not g["msg_ids"]:
+            continue
+        mapping[tag] = {
+            "msg_id": g["msg_ids"][0],
+            "msg_ids": g["msg_ids"],
+            "downloads": 0,
+            "desc": g["desc"],
+            "category": "General"
+        }
+        saved_items.append({"tag": tag, "desc": g["desc"], "count": len(g["msg_ids"])})
+
+    admin_states.pop(ADMIN_ID, None)
+    if not saved_items:
+        return
+
+    save_mapping_data(mapping)
+    notify_admin_batch_saved(saved_items, mode="added")
+
+    if len(saved_items) == 1:
+        only_tag = saved_items[0]["tag"]
+        cb_yes = f"notify_choice_yes_new_{only_tag}"
+        cb_no = f"notify_choice_no_new_{only_tag}"
+    else:
+        batch_id = f"b_{int(time.time() * 1000)}"
+        pending_batches = mapping.setdefault("_pending_batches", {})
+        pending_batches[batch_id] = saved_items
+        save_mapping_data(mapping)
+        cb_yes = f"notify_choice_yes_batch_{batch_id}"
+        cb_no = f"notify_choice_no_batch_{batch_id}"
+
+    markup_ask = InlineKeyboardMarkup(row_width=2)
+    markup_ask.add(
+        InlineKeyboardButton("✅ Да", callback_data=cb_yes),
+        InlineKeyboardButton("❌ Нет", callback_data=cb_no)
+    )
+    bot.send_message(
+        chat_id,
+        f"🚀 Сохранено позиций: {len(saved_items)}. Отправить ли пользователям уведомление в бота?",
+        reply_markup=markup_ask
+    )
+
+def flush_album_collect(key):
+    timer = album_timers.pop(key, None)
+    if timer:
+        timer.cancel()
+    batch = album_buffers.pop(key, [])
+    if not batch:
+        return
+    chat_id = batch[0].chat.id
+    state = admin_states.get(ADMIN_ID)
+    if not state or state.get("action") != "add_collect":
+        return
+
+    queue = state.setdefault("queue", [])
+    space_left = MAX_ADD_BATCH - len(queue)
+    if space_left <= 0:
+        bot.send_message(chat_id, f"⚠️ Достигнут лимит {MAX_ADD_BATCH} файлов. Напишите `готово` для выбора режима.")
+        return
+
+    added = batch[:space_left]
+    queue.extend(added)
+    if len(batch) > space_left:
+        bot.send_message(chat_id, f"⚠️ Добавлено {len(added)} из {len(batch)} файлов (лимит {MAX_ADD_BATCH}). Напишите `готово` для продолжения.")
+    else:
+        bot.send_message(chat_id, f"📥 Принято файлов в очереди: {len(queue)}/{MAX_ADD_BATCH}. Отправьте ещё или напишите `готово`.")
+
 @bot.message_handler(commands=["start"])
 def send_welcome(message):
     admin_states.pop(message.from_user.id, None)
@@ -1498,7 +1671,8 @@ def update_database_cmd(message):
     for tag, data in mapping.items():
         if tag.startswith("_"):
             continue
-        msg_id = data.get("msg_id")
+        mids = get_item_msg_ids(data)
+        msg_id = mids[0] if mids else None
         if msg_id:
             try:
                 msg = bot.forward_message(ADMIN_ID, STORAGE_CHANNEL_ID, msg_id)
@@ -1628,11 +1802,15 @@ def full_backup_cmd(message):
         if not active_processes.get(ADMIN_ID, True):
             bot.send_message(message.chat.id, get_text(user_id, "admin_full_stop", mapping))
             return
-        try:
-            bot.copy_message(message.chat.id, STORAGE_CHANNEL_ID, data.get("msg_id"))
-            time.sleep(0.3)
-        except Exception as e:
-            bot.send_message(message.chat.id, get_text(user_id, "full_tag_error", mapping).format(tag=tag, error=e))
+        for mid in get_item_msg_ids(data):
+            if not active_processes.get(ADMIN_ID, True):
+                bot.send_message(message.chat.id, get_text(user_id, "admin_full_stop", mapping))
+                return
+            try:
+                bot.copy_message(message.chat.id, STORAGE_CHANNEL_ID, mid)
+                time.sleep(0.3)
+            except Exception as e:
+                bot.send_message(message.chat.id, get_text(user_id, "full_tag_error", mapping).format(tag=tag, error=e))
             
     if active_processes.get(ADMIN_ID, True):
         bot.send_message(message.chat.id, get_text(user_id, "admin_full_done", mapping))
@@ -1651,6 +1829,54 @@ def handle_callback_query(call):
         if flood_status(user.id):
             bot.answer_callback_query(call.id, get_text(user.id, "flood_warn", mapping))
             return
+
+    if call.data.startswith("addmode_") and user.id == ADMIN_ID:
+        state = admin_states.get(ADMIN_ID)
+        queue = (state or {}).get("queue", [])
+        if not queue:
+            bot.answer_callback_query(call.id, "Очередь пуста", show_alert=True)
+            return
+        bot.answer_callback_query(call.id)
+        try:
+            bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id, reply_markup=None)
+        except:
+            pass
+
+        mode_val = call.data[len("addmode_"):]
+        if mode_val == "shared":
+            state["selected"] = queue[:MAX_ADD_BATCH]
+            state["action"] = "add_wait_shared_desc"
+            bot.send_message(
+                chat_id,
+                f"🏷 Выбрано файлов под общий тег: {len(state['selected'])}.\n"
+                f"Введите *общий тег и описание* через пробел (например: `pack1 Описание пачки`):",
+                parse_mode="Markdown"
+            )
+            return
+        elif mode_val == "one":
+            qty = 1
+        elif mode_val.startswith("qty_"):
+            try:
+                qty = max(1, min(int(mode_val[4:]), len(queue), MAX_ADD_BATCH))
+            except ValueError:
+                qty = 1
+            state["selected"] = queue[:qty]
+            state["action"] = "add_wait_shared_desc"
+            bot.send_message(
+                chat_id,
+                f"🏷 Выбрано файлов под общий тег: {qty}.\n"
+                f"Введите *общий тег и описание* через пробел (например: `pack1 Описание пачки`):",
+                parse_mode="Markdown"
+            )
+            return
+        else:
+            qty = 1
+
+        state["selected"] = queue[:qty]
+        state["entries"] = []
+        state["desc_index"] = 0
+        prompt_next_add_desc(chat_id, state)
+        return
 
     if call.data.startswith("setlang_"):
         lang_code = call.data.replace("setlang_", "")
@@ -2132,17 +2358,16 @@ def handle_callback_query(call):
         channel_caption = f"#{tag}\n\n{user_description}" if user_description else f"#{tag}"
 
         try:
-            if call.message.photo:
-                sent_msg = bot.send_photo(STORAGE_CHANNEL_ID, call.message.photo[-1].file_id, caption=channel_caption)
-            elif call.message.document:
-                sent_msg = bot.send_document(STORAGE_CHANNEL_ID, call.message.document.file_id, caption=channel_caption)
-            elif call.message.video:
-                sent_msg = bot.send_video(STORAGE_CHANNEL_ID, call.message.video.file_id, caption=channel_caption)
-            else:
-                sent_msg = bot.copy_message(STORAGE_CHANNEL_ID, chat_id, call.message.message_id, caption=channel_caption)
+            sent_msg = send_storage_item(call.message, channel_caption)
 
             mapping = load_mapping()
-            mapping[tag] = {"msg_id": sent_msg.message_id, "downloads": 0, "desc": user_description, "category": "General"}
+            mapping[tag] = {
+                "msg_id": sent_msg.message_id,
+                "msg_ids": [sent_msg.message_id],
+                "downloads": 0,
+                "desc": user_description,
+                "category": "General"
+            }
             
             if "_approved_suggests" not in mapping:
                 mapping["_approved_suggests"] = {}
@@ -2240,6 +2465,28 @@ def handle_callback_query(call):
         parts = call.data.split("_", 3)
         choice = parts[2]
         rest = parts[3] if len(parts) > 3 else ""
+
+        bot.answer_callback_query(call.id, "Готово!")
+        try:
+            bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id, reply_markup=None)
+        except:
+            pass
+
+        if rest.startswith("batch_"):
+            batch_id = rest[6:]
+            batch_items = mapping.get("_pending_batches", {}).pop(batch_id, [])
+            if "_pending_batches" in mapping:
+                save_mapping_data(mapping)
+            if choice == "yes" and batch_items:
+                for it in batch_items:
+                    notify_users("notify_new_added", mapping, link=build_file_link(it["tag"]), desc=it.get("desc", ""))
+                bot.send_message(chat_id, f"✅ Рассылка о новых файлах ({len(batch_items)}) отправлена пользователям!")
+            else:
+                links_txt = "\n".join(f"• `{escape_md(it['tag'])}`: {build_file_link(it['tag'])}" for it in batch_items)
+                extra = f"\n\n🔗 Ссылки для проверки:\n{links_txt}" if links_txt else ""
+                bot.send_message(chat_id, f"ℹ️ Рассылка пользователям пропущена.{extra}", parse_mode="Markdown", disable_web_page_preview=True)
+            return
+
         if rest.startswith("new_"):
             action_type = "new"
             tag = rest[4:]
@@ -2250,18 +2497,11 @@ def handle_callback_query(call):
             action_type = "new"
             tag = rest
 
-        bot.answer_callback_query(call.id, "Готово!")
-        try:
-            bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id, reply_markup=None)
-        except:
-            pass
+        deep_link = build_file_link(tag)
+        file_data = mapping.get(tag, {})
+        desc = file_data.get("desc", "")
 
         if choice == "yes":
-            mapping = load_mapping()
-            deep_link = build_file_link(tag)
-            file_data = mapping.get(tag, {})
-            desc = file_data.get("desc", "")
-
             if action_type == "new":
                 notify_users("notify_new_added", mapping, link=deep_link, desc=desc)
                 bot.send_message(chat_id, f"✅ Рассылка о новом файле `{escape_md(tag)}` отправлена пользователям!", parse_mode="Markdown")
@@ -2269,7 +2509,11 @@ def handle_callback_query(call):
                 notify_users("notify_updated", mapping, link=deep_link, desc=desc)
                 bot.send_message(chat_id, f"✅ Рассылка об обновлении файла `{escape_md(tag)}` отправлена пользователям!", parse_mode="Markdown")
         else:
-            bot.send_message(chat_id, "ℹ️ Рассылка пользователям пропущена.")
+            bot.send_message(
+                chat_id,
+                f"ℹ️ Рассылка пользователям пропущена.\n🔗 Ссылка для проверки: {deep_link}",
+                disable_web_page_preview=True
+            )
         return
 
     elif call.data == "open_profile":
@@ -2374,41 +2618,47 @@ def send_file_to_user(chat_id, file_key, user_id=None, mapping=None):
 
     if file_key in mapping:
         item = mapping[file_key]
-        try:
-            user_favs = mapping.get("_favorites", {}).get(str(user_id), [])
-            is_fav = file_key in user_favs
-            fav_btn_text = get_text(user_id, "btn_fav_del" if is_fav else "btn_fav_add", mapping)
+        msg_ids = get_item_msg_ids(item)
+        if msg_ids:
+            try:
+                user_favs = mapping.get("_favorites", {}).get(str(user_id), [])
+                is_fav = file_key in user_favs
+                fav_btn_text = get_text(user_id, "btn_fav_del" if is_fav else "btn_fav_add", mapping)
 
-            markup = InlineKeyboardMarkup(row_width=5)
-            markup.add(
-                InlineKeyboardButton("⭐ 1", callback_data=f"rate_{file_key}_1"),
-                InlineKeyboardButton("⭐ 2", callback_data=f"rate_{file_key}_2"),
-                InlineKeyboardButton("⭐ 3", callback_data=f"rate_{file_key}_3"),
-                InlineKeyboardButton("⭐ 4", callback_data=f"rate_{file_key}_4"),
-                InlineKeyboardButton("⭐ 5", callback_data=f"rate_{file_key}_5")
-            )
-            report_btn_text = get_text(user_id, "report_btn", mapping)
-            markup.add(
-                InlineKeyboardButton(fav_btn_text, callback_data=f"fav_toggle_{file_key}"),
-                InlineKeyboardButton(report_btn_text, callback_data=f"report_menu_{file_key}")
-            )
-            markup.add(
-                InlineKeyboardButton(get_text(user_id, "btn_qr_code", mapping), callback_data=f"qrcode_{file_key}")
-            )
+                markup = InlineKeyboardMarkup(row_width=5)
+                markup.add(
+                    InlineKeyboardButton("⭐ 1", callback_data=f"rate_{file_key}_1"),
+                    InlineKeyboardButton("⭐ 2", callback_data=f"rate_{file_key}_2"),
+                    InlineKeyboardButton("⭐ 3", callback_data=f"rate_{file_key}_3"),
+                    InlineKeyboardButton("⭐ 4", callback_data=f"rate_{file_key}_4"),
+                    InlineKeyboardButton("⭐ 5", callback_data=f"rate_{file_key}_5")
+                )
+                report_btn_text = get_text(user_id, "report_btn", mapping)
+                markup.add(
+                    InlineKeyboardButton(fav_btn_text, callback_data=f"fav_toggle_{file_key}"),
+                    InlineKeyboardButton(report_btn_text, callback_data=f"report_menu_{file_key}")
+                )
+                markup.add(
+                    InlineKeyboardButton(get_text(user_id, "btn_qr_code", mapping), callback_data=f"qrcode_{file_key}")
+                )
 
-            bot.copy_message(chat_id, STORAGE_CHANNEL_ID, item['msg_id'])
-            avg, n_r = get_avg_rating(item)
-            info_line = (get_text(user_id, "rating_line", mapping).format(avg=f"{avg:.1f}", n=n_r, dl=item.get("downloads", 0)) if n_r
-                         else get_text(user_id, "file_downloads_line", mapping).format(count=item.get("downloads", 0)))
-            rate_prompt_text = get_text(user_id, "rate_prompt", mapping) + "\n\n" + info_line
-            bot.send_message(chat_id, rate_prompt_text, reply_markup=markup)
-            
-            _, changed = check_user_achievements(user_id, mapping)
-            if changed:
-                save_mapping_data(mapping)
-            return
-        except Exception as e:
-            print(f"Помилка відправки файлу: {e}")
+                for mid in msg_ids:
+                    bot.copy_message(chat_id, STORAGE_CHANNEL_ID, mid)
+                    if len(msg_ids) > 1:
+                        time.sleep(0.25)
+
+                avg, n_r = get_avg_rating(item)
+                info_line = (get_text(user_id, "rating_line", mapping).format(avg=f"{avg:.1f}", n=n_r, dl=item.get("downloads", 0)) if n_r
+                             else get_text(user_id, "file_downloads_line", mapping).format(count=item.get("downloads", 0)))
+                rate_prompt_text = get_text(user_id, "rate_prompt", mapping) + "\n\n" + info_line
+                bot.send_message(chat_id, rate_prompt_text, reply_markup=markup)
+                
+                _, changed = check_user_achievements(user_id, mapping)
+                if changed:
+                    save_mapping_data(mapping)
+                return
+            except Exception as e:
+                print(f"Помилка відправки файлу: {e}")
     bot.send_message(chat_id, get_text(user_id, "file_not_found", mapping))
 
 def notify_users(text_key, mapping, **fmt):
@@ -2429,7 +2679,7 @@ def add_file_step1(message):
     if user_id != ADMIN_ID:
         bot.send_message(message.chat.id, get_text(user_id, "admin_no_rights", mapping))
         return
-    admin_states[ADMIN_ID] = {"action": "add"}
+    admin_states[ADMIN_ID] = {"action": "add_collect", "queue": []}
     bot.send_message(message.chat.id, get_text(user_id, "admin_add_prompt", mapping))
 
 @bot.message_handler(commands=["edit"])
@@ -2463,10 +2713,11 @@ def delete_file(message):
         return
     tag = args[1].strip()
     if tag in mapping:
-        try:
-            bot.delete_message(STORAGE_CHANNEL_ID, mapping[tag]['msg_id'])
-        except Exception as e:
-            print(f"Не удалось удалить сообщение из канала: {e}")
+        for mid in get_item_msg_ids(mapping[tag]):
+            try:
+                bot.delete_message(STORAGE_CHANNEL_ID, mid)
+            except Exception as e:
+                print(f"Не удалось удалить сообщение {mid} из канала: {e}")
         del mapping[tag]
         save_mapping_data(mapping)
         bot.send_message(message.chat.id, get_text(user_id, "file_deleted", mapping).format(tag=tag))
@@ -2622,17 +2873,16 @@ def handle_incoming_file(message):
         channel_caption = f"#{tag}\n\n{user_description}" if user_description else f"#{tag}"
 
         try:
-            if orig_msg.photo:
-                sent_msg = bot.send_photo(STORAGE_CHANNEL_ID, orig_msg.photo[-1].file_id, caption=channel_caption)
-            elif orig_msg.document:
-                sent_msg = bot.send_document(STORAGE_CHANNEL_ID, orig_msg.document.file_id, caption=channel_caption)
-            elif orig_msg.video:
-                sent_msg = bot.send_video(STORAGE_CHANNEL_ID, orig_msg.video.file_id, caption=channel_caption)
-            else:
-                sent_msg = bot.copy_message(STORAGE_CHANNEL_ID, ADMIN_ID, orig_msg.message_id, caption=channel_caption)
+            sent_msg = send_storage_item(orig_msg, channel_caption)
 
             mapping = load_mapping()
-            mapping[tag] = {"msg_id": sent_msg.message_id, "downloads": 0, "desc": user_description, "category": "General"}
+            mapping[tag] = {
+                "msg_id": sent_msg.message_id,
+                "msg_ids": [sent_msg.message_id],
+                "downloads": 0,
+                "desc": user_description,
+                "category": "General"
+            }
             
             if "_approved_suggests" not in mapping:
                 mapping["_approved_suggests"] = {}
@@ -2773,38 +3023,106 @@ def handle_incoming_file(message):
     if user_id != ADMIN_ID:
         return
 
-    parts = text.split(maxsplit=1)
-
-    if action == "add":
-        if not parts or not parts[0].strip():
+    if action == "add_collect":
+        if message.content_type == "text":
+            cmd_txt = message.text.strip().lower()
+            if cmd_txt in ("готово", "done", "ок", "ok"):
+                queue = state.get("queue", [])
+                if not queue:
+                    bot.send_message(message.chat.id, "⚠️ Сначала отправьте хотя бы 1 файл (до 7 штук).")
+                    return
+                state["action"] = "add_choose_mode"
+                send_add_mode_menu(message.chat.id, len(queue))
+            elif cmd_txt.isdigit():
+                queue = state.get("queue", [])
+                if not queue:
+                    bot.send_message(message.chat.id, "⚠️ Сначала отправьте файлы (до 7 штук).")
+                    return
+                qty = max(1, min(int(cmd_txt), len(queue), MAX_ADD_BATCH))
+                state["selected"] = queue[:qty]
+                state["action"] = "add_wait_shared_desc"
+                bot.send_message(
+                    message.chat.id,
+                    f"🏷 Выбрано файлов под общий тег: {qty}.\n"
+                    f"Введите *общий тег и описание* через пробел (например: `pack1 Описание пачки`):",
+                    parse_mode="Markdown"
+                )
             return
-        tag = parts[0].strip()
-        user_description = clean_description(parts[1] if len(parts) > 1 else "")
-        channel_caption = f"#{tag}\n\n{user_description}" if user_description else f"#{tag}"
 
-        try:
-            if message.content_type == "photo":
-                sent_msg = bot.send_photo(STORAGE_CHANNEL_ID, message.photo[-1].file_id, caption=channel_caption)
-            elif message.content_type == "document":
-                sent_msg = bot.send_document(STORAGE_CHANNEL_ID, message.document.file_id, caption=channel_caption)
-            elif message.content_type == "video":
-                sent_msg = bot.send_video(STORAGE_CHANNEL_ID, message.video.file_id, caption=channel_caption)
-            else:
-                sent_msg = bot.copy_message(STORAGE_CHANNEL_ID, message.chat.id, message.message_id, caption=channel_caption)
+        if message.media_group_id:
+            group_key = f"{message.chat.id}_{message.media_group_id}"
+            buf = album_buffers.setdefault(group_key, [])
+            if len(buf) < MAX_ADD_BATCH + 1:
+                buf.append(message)
+            old_timer = album_timers.pop(group_key, None)
+            if old_timer:
+                old_timer.cancel()
+            t = Timer(1.2, flush_album_collect, args=[group_key])
+            t.daemon = True
+            t.start()
+            album_timers[group_key] = t
+            return
 
-            mapping = load_mapping()
-            mapping[tag] = {"msg_id": sent_msg.message_id, "downloads": 0, "desc": user_description, "category": "General"}
-            save_mapping_data(mapping)
-            notify_admin_saved(tag, user_description, mode="added")
-            
-            markup_ask = InlineKeyboardMarkup(row_width=2)
-            markup_ask.add(
-                InlineKeyboardButton("✅ Да", callback_data=f"notify_choice_yes_new_{tag}"),
-                InlineKeyboardButton("❌ Нет", callback_data=f"notify_choice_no_new_{tag}")
+        queue = state.setdefault("queue", [])
+        if len(queue) >= MAX_ADD_BATCH:
+            bot.send_message(
+                message.chat.id,
+                f"⚠️ Максимум {MAX_ADD_BATCH} файлов за один раз. Напишите `готово` для выбора режима."
             )
-            bot.send_message(message.chat.id, "🚀 Отправить ли пользователям уведомление о новом файле в бота?", reply_markup=markup_ask)
-        except Exception as e:
-            bot.send_message(message.chat.id, get_text(user_id, "error_generic", mapping).format(error=e))
+            return
+
+        queue.append(message)
+        bot.send_message(
+            message.chat.id,
+            f"📥 Файл добавлен в очередь ({len(queue)}/{MAX_ADD_BATCH}). Отправьте ещё или напишите `готово`."
+        )
+        return
+
+    elif action == "add_choose_mode":
+        queue = state.get("queue", [])
+        if not queue:
+            return
+        txt = (message.text or "").strip().lower()
+        if txt.isdigit():
+            qty = max(1, min(int(txt), len(queue), MAX_ADD_BATCH))
+            state["selected"] = queue[:qty]
+            state["action"] = "add_wait_shared_desc"
+            bot.send_message(
+                message.chat.id,
+                f"🏷 Выбрано файлов под общий тег: {qty}.\n"
+                f"Введите *общий тег и описание* через пробел (например: `pack1 Описание пачки`):",
+                parse_mode="Markdown"
+            )
+        else:
+            send_add_mode_menu(message.chat.id, len(queue))
+        return
+
+    elif action == "add_wait_shared_desc":
+        parts = text.strip().split(maxsplit=1)
+        if not parts or not parts[0].strip():
+            bot.send_message(message.chat.id, "⚠️ Введите общий тег и описание (например: `pack1 Описание`).")
+            return
+        tag = parts[0].strip().lstrip("#")
+        desc = clean_description(parts[1] if len(parts) > 1 else "")
+        selected = state.get("selected", [])
+        state["entries"] = [{"msg": m, "tag": tag, "desc": desc} for m in selected]
+        finish_add_selection(message.chat.id, state)
+        return
+
+    elif action == "add_wait_desc":
+        parts = text.strip().split(maxsplit=1)
+        if not parts or not parts[0].strip():
+            bot.send_message(message.chat.id, "⚠️ Введите хотя бы тег для этого файла (например: `my_tag Описание`).")
+            return
+        tag = parts[0].strip().lstrip("#")
+        desc = clean_description(parts[1] if len(parts) > 1 else "")
+        selected = state.get("selected", [])
+        idx = state.get("desc_index", 0)
+        if idx < len(selected):
+            state.setdefault("entries", []).append({"msg": selected[idx], "tag": tag, "desc": desc})
+            state["desc_index"] = idx + 1
+        prompt_next_add_desc(message.chat.id, state)
+        return
 
     elif action == "edit":
         tag = state.get("tag")
@@ -2813,24 +3131,24 @@ def handle_incoming_file(message):
 
         mapping = load_mapping()
         if tag in mapping:
-            old_msg_id = mapping[tag]["msg_id"]
+            old_msg_ids = get_item_msg_ids(mapping[tag])
             downloads_count = mapping[tag].get("downloads", 0)
             existing_category = mapping[tag].get("category", "General")
+            for mid in old_msg_ids:
+                try:
+                    bot.delete_message(STORAGE_CHANNEL_ID, mid)
+                except:
+                    pass
             try:
-                bot.delete_message(STORAGE_CHANNEL_ID, old_msg_id)
-            except:
-                pass
-            try:
-                if message.content_type == "photo":
-                    sent_msg = bot.send_photo(STORAGE_CHANNEL_ID, message.photo[-1].file_id, caption=channel_caption)
-                elif message.content_type == "document":
-                    sent_msg = bot.send_document(STORAGE_CHANNEL_ID, message.document.file_id, caption=channel_caption)
-                elif message.content_type == "video":
-                    sent_msg = bot.send_video(STORAGE_CHANNEL_ID, message.video.file_id, caption=channel_caption)
-                else:
-                    sent_msg = bot.copy_message(STORAGE_CHANNEL_ID, message.chat.id, message.message_id, caption=channel_caption)
+                sent_msg = send_storage_item(message, channel_caption)
 
-                mapping[tag] = {"msg_id": sent_msg.message_id, "downloads": downloads_count, "desc": user_description, "category": existing_category}
+                mapping[tag] = {
+                    "msg_id": sent_msg.message_id,
+                    "msg_ids": [sent_msg.message_id],
+                    "downloads": downloads_count,
+                    "desc": user_description,
+                    "category": existing_category
+                }
                 save_mapping_data(mapping)
                 notify_admin_saved(tag, user_description, mode="edited")
                 
